@@ -554,6 +554,34 @@
       });
     }
 
+    /** v4：なぞり判定音（1=良 2=極 3=完全一閃） */
+    playGrade(level, n) {
+      if (!this.ready) return;
+      if (level === 3) {
+        [0, 4, 7, 12, 16, 19, 24].forEach((st, i) => {
+          const f = Math.min(9000, this._semi(CFG.AUDIO.BASE_FREQ, 12 + st));
+          this._osc({ type: 'triangle', f0: f, dur: 0.7, vol: 0.09, delay: i * 0.04, sends: { dry: 0.7, wet: 1.2 } });
+        });
+        return;
+      }
+      if (!this._rate('grade', 20)) return;
+      if (level === 2) {
+        const f = Math.min(9000, this._semi(CFG.AUDIO.BASE_FREQ, 24 + (n % 8) * 2));
+        this._osc({ type: 'sine', f0: f, dur: 0.18, vol: 0.12, attack: 0.001, sends: { dry: 0.8, wet: 1.0 } });
+        this._osc({ type: 'sine', f0: f * 1.5, dur: 0.14, vol: 0.06, attack: 0.001, sends: { dry: 0.5, wet: 1.1 } });
+      } else {
+        const f = Math.min(9000, this._semi(CFG.AUDIO.BASE_FREQ, 19));
+        this._osc({ type: 'sine', f0: f, dur: 0.08, vol: 0.05, attack: 0.001, sends: { dry: 0.8, wet: 0.6 } });
+      }
+    }
+
+    /** v4：装甲・棘に弾かれた金属音 */
+    playClang() {
+      if (!this.ready || !this._rate('clang', 10)) return;
+      this._osc({ type: 'square', f0: 1800, f1: 900, dur: 0.07, vol: 0.06, filter: 'bandpass', ff0: 2400, ff1: 1600, sends: { dry: 1, wet: 0.4 } });
+      this._noise({ filter: 'highpass', f0: 3000, f1: 2000, dur: 0.05, vol: 0.06, sends: { dry: 1, wet: 0.3 } });
+    }
+
     playCounter() {
       if (!this.ready) return;
       this._osc({ type: 'square', f0: 1900, f1: 520, dur: 0.08, vol: 0.15, sends: { dry: 1, wet: 0.7 } });

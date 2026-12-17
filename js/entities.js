@@ -672,7 +672,36 @@
 
   /* 5. 重装鬼（装甲エリート）：深紅の鬼面紋様の大型八角形＋白い装甲リング */
   class ArmoredOni extends Enemy {
-    constructor(x, y, opts) { super('oni', x, y, opts); }
+    constructor(x, y, opts) {
+      super('oni', x, y, opts);
+      // v4：方向装甲。矢印の向きになぞった居合でしか斬れない（8方向）
+      this.armored = true;
+      this.armorAng = ((Math.random() * 8) | 0) * (Math.PI / 4);
+    }
+    draw(ctx, pal, game) {
+      super.draw(ctx, pal, game);
+      if (!this.armored || this.dead) return;
+      // 装甲の斬り筋：太い矢印（白＋金縁）
+      const r = this.r;
+      const t = game ? game.realTime : 0;
+      const pulse = 0.75 + Math.sin(t * 6 + this.id) * 0.25;
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      ctx.rotate(this.armorAng);
+      ctx.globalAlpha = Math.min(1, this.age / 0.25);
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      const L = r * 1.55;
+      const draw = (w, c) => {
+        ctx.strokeStyle = c; ctx.lineWidth = w;
+        ctx.beginPath();
+        ctx.moveTo(-L, 0); ctx.lineTo(L, 0);
+        ctx.moveTo(L - r * 0.55, -r * 0.5); ctx.lineTo(L, 0); ctx.lineTo(L - r * 0.55, r * 0.5);
+        ctx.stroke();
+      };
+      draw(7, pal.inv ? C.ink : U.rgba(C.gold, 0.55 * pulse));
+      draw(3, pal.inv ? C.crimson : '#FFFFFF');
+      ctx.restore();
+    }
     behavior(dt, game) {
       this.seek(dt, game.player.x, game.player.y, this.speed);
       this.rot += dt * 0.4;
@@ -712,6 +741,49 @@
       ctx.moveTo(-r * 0.45, r * 0.4); ctx.lineTo(-r * 0.25, r * 0.55); ctx.lineTo(-r * 0.1, r * 0.4); ctx.lineTo(0, r * 0.58);
       ctx.lineTo(r * 0.1, r * 0.4); ctx.lineTo(r * 0.25, r * 0.55); ctx.lineTo(r * 0.45, r * 0.4);
       ctx.stroke();
+    }
+  }
+
+  /* 7. 茨玉（v4ハザード）：なぞり線が触れると斬撃が断たれ被弾する。ロック不可。
+   *    納刀大起爆の爆風・連鎖爆発・奥義でのみ破壊できる。 */
+  class ThornMine extends Enemy {
+    constructor(x, y, opts) {
+      super('thorn', x, y, opts);
+      this.isThorn = true;
+      this.spin = (Math.random() < 0.5 ? -1 : 1) * U.rand(0.6, 1.2);
+    }
+    get lockable() { return false; }
+    behavior(dt, game) {
+      this.seek(dt, game.player.x, game.player.y, this.speed);
+      this.rot += dt * this.spin;
+    }
+    drawBody(ctx, pal) {
+      const r = this.r;
+      const pulse = 0.5 + Math.sin(this.age * 5 + this.id) * 0.5;
+      if (!pal.inv) {
+        ctx.fillStyle = U.rgba(C.crimson, 0.12 + pulse * 0.12);
+        ctx.beginPath(); ctx.arc(0, 0, r * 1.9, 0, TAU); ctx.fill();
+      }
+      // 棘
+      const n = 12;
+      ctx.beginPath();
+      for (let i = 0; i < n * 2; i++) {
+        const a = this.rot + (i / (n * 2)) * TAU;
+        const rr = i % 2 ? r * 0.62 : r * 1.35;
+        if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      ctx.closePath();
+      ctx.fillStyle = col(pal, '#14060A');
+      ctx.fill();
+      ctx.strokeStyle = col(pal, C.crimson);
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // 中心の紅い眼
+      ctx.fillStyle = pal.inv ? C.crimson : `rgba(255,${40 + pulse * 60},70,1)`;
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.3, 0, TAU); ctx.fill();
+      ctx.strokeStyle = pal.inv ? C.ink : 'rgba(255,255,255,0.7)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.45, 0, TAU); ctx.stroke();
     }
   }
 
@@ -1610,6 +1682,20 @@
       for (const c of [[0, -S], [0, S]]) f.add(push(new ArmoredOni(st.x + c[0], st.y + c[1], eo)), c[0], c[1]);
       for (const c of [[-S, 0], [S, 0], [-S / 2, -S], [S / 2, -S], [-S / 2, S], [S / 2, S]]) f.add(push(new SwarmSpider(st.x + c[0], st.y + c[1], eo)), c[0], c[1]);
     }
+    // v4：陣形の一部を茨玉に置き換え（なぞるルートを考えさせる）
+    if (f && opts.thorns && type !== 'opening') {
+      const k = U.randInt(opts.thorns[0], opts.thorns[1]);
+      const cands = f.members.filter((m) => m.type === 'spider');
+      for (let i = 0; i < k && cands.length > 4; i++) {
+        const idx = (Math.random() * cands.length) | 0;
+        const m = cands.splice(idx, 1)[0];
+        const t = new ThornMine(m.x, m.y, eo);
+        t.form = f; t.slot = m.slot; t.age = m.age;
+        f.members[f.members.indexOf(m)] = t;
+        const gi = game.enemies.indexOf(m);
+        if (gi >= 0) game.enemies[gi] = t;
+      }
+    }
     if (f) game.formations.push(f);
     return f;
   }
@@ -2361,12 +2447,12 @@
   const BOSS_CLASSES = { centipede: BossCentipede, general: BossSixArmGeneral, saint: BossSwordSaint };
   const ENEMY_CLASSES = {
     spider: SwarmSpider, ashigaru: SniperAshigaru, ninja: SplitterNinja, ninjaMini: SplitterNinja,
-    lantern: BombLantern, oni: ArmoredOni, ronin: BerserkRonin
+    lantern: BombLantern, oni: ArmoredOni, ronin: BerserkRonin, thorn: ThornMine
   };
   const GIMMICK_CLASSES = { barrel: PowderBarrel, thunder: ThunderLantern, crystal: VoidCrystal };
 
   ZI.Entities = {
-    Player, Enemy, SwarmSpider, SniperAshigaru, SplitterNinja, BombLantern, ArmoredOni, BerserkRonin, SaintClone,
+    Player, Enemy, SwarmSpider, SniperAshigaru, SplitterNinja, BombLantern, ArmoredOni, BerserkRonin, ThornMine, SaintClone,
     Gimmick, PowderBarrel, ThunderLantern, VoidCrystal,
     EnemyBullet, CrescentWave, AfterimageSlash, SoulGem, MiniBlackHole, Scroll, Formation, spawnFormation,
     WeakCore, Boss, BossCentipede, BossSixArmGeneral, BossSwordSaint,

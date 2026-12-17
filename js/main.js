@@ -835,7 +835,7 @@
       let target = forcedTarget || null;
       // タップ：タップ地点付近（ロック半径×1.2）に標的があればそこへ吸着、無ければ地点ちょうどへ
       const tapX = tapOff ? pl.x + tapOff.x : 0, tapY = tapOff ? pl.y + tapOff.y : 0;
-      if (tapOff && !target) {
+      if (tapOff && !target && P.PINBALL_HOMING) {
         let bd = Math.pow(this.lockRadius() * 1.2, 2);
         const near = (o, x, y) => {
           const d2 = U.dist2(tapX, tapY, x, y);
@@ -848,7 +848,7 @@
           for (const c of b.cores) if (!c.broken) near(c, c.x, c.y);
           for (const p of b.parts()) near(b, p.x, p.y);
         }
-      } else if (!target) {
+      } else if (!target && !tapOff && P.PINBALL_HOMING) {
         let bd = range * range;
         const maxAng = P.PINBALL_HOMING_ANGLE * Math.PI / 180;
         const consider = (o, x, y) => {
@@ -865,7 +865,7 @@
           for (const c of b.cores) if (!c.broken) consider(c, c.x, c.y);
           for (const p of b.parts()) consider(b, p.x, p.y);
         }
-      } else {
+      } else if (forcedTarget) {
         target = { x: forcedTarget.x, y: forcedTarget.y, ref: forcedTarget };
       }
       let ex, ey;
@@ -897,7 +897,7 @@
       }
       const hits = this._resolveSlashLine(x0, y0, ex, ey, width, 'pinball', P.PINBALL_DAMAGE);
       // 燕返し：同じ軌道を時間差でもう一度斬り抜ける
-      this.scheduleTsubame([{ x: x0, y: y0 }, { x: ex, y: ey }], width, P.PINBALL_DAMAGE * this.atk() * this.blade.hits);
+      this.scheduleTsubame([{ x: x0, y: y0 }, { x: ex, y: ey }], width, P.PINBALL_DAMAGE * this.atk() * this.blade.hits, true);
       this.audio.playPinballSlash(streak);
       if (hits > 0) {
         // 命中リファンド +10（撃破ごとに +4 追加）
@@ -1210,17 +1210,26 @@
       const hitsPer = this.blade.hits * (this.phase === 3 ? P.PHASE3_CLONE_HITS : 1);
       const perHit = dmgMul * atk;
       const ang = Math.atan2(y1 - y0, x1 - x0);
+      const weak = src === 'pinball';
       let hitCount = 0;
       const hitList = [];
+      let thornHit = null;
       for (const e of this.enemies) {
         if (e.dead || e.pending) continue;
+        if (e.isThorn) {
+          // v4：迅雷で茨玉を突っ切ると棘が刺さる（無敵時間を無視して被弾）
+          const tr = e.r + this.player.r;
+          if (weak && !thornHit && U.segDist2(e.x, e.y, x0, y0, x1, y1) <= tr * tr) thornHit = e;
+          continue;
+        }
         const rr = e.r + half;
         if (U.segDist2(e.x, e.y, x0, y0, x1, y1) <= rr * rr) hitList.push(e);
       }
+      if (thornHit) this._thornPrick(thornHit);
       for (const e of hitList) {
         hitCount++;
         const hx = e.x, hy = e.y;
-        this.dealDamage(e, perHit * hitsPer, { src, angle: ang, combo: hitsPer });
+        this.dealDamage(e, perHit * hitsPer, { src, angle: ang, combo: hitsPer, weak });
         this.fx.sparksDir(hx, hy, 8, this.blade.color, ang, 0.6, 520, 0.3);
         this.fx.sparks(hx, hy, 4, '#FFFFFF', 300, 0.25);
       }
@@ -1229,7 +1238,7 @@
         if (!b.lockable) continue;
         let any = false;
         for (const c of b.cores) {
-          if (c.broken) continue;
+          if (c.broken || weak) continue;   // v4：迅雷では弱点核を破壊できない
           const rr = c.r + half;
           if (U.segDist2(c.x, c.y, x0, y0, x1, y1) <= rr * rr) {
             this.dealDamage(c, perHit * hitsPer, { src, angle: ang, combo: hitsPer });
@@ -1238,7 +1247,7 @@
         }
         const part = this._bossSegHit(b, x0, y0, x1, y1, half);
         if (part) {
-          this.dealDamage(b, perHit * hitsPer, { src, angle: ang, combo: hitsPer, at: part });
+          this.dealDamage(b, perHit * hitsPer * (weak ? P.PINBALL_BOSS_MULT : 1), { src, angle: ang, combo: hitsPer, at: part });
           this.fx.sparksDir(part.x, part.y, 10, C.gold, ang, 0.7, 560, 0.35);
           any = true;
         }
@@ -1260,7 +1269,7 @@
         const exclude = new Set(hitList);
         for (const e of hitList) {
           if (rings++ >= 6) break;
-          this.blast(e.x, e.y, P.PHASE2_SHOCKWAVE_RADIUS * this.blastMult(), atk, { src: 'shockwave', color: this.blade.color, exclude, noDecal: true });
+          this.blast(e.x, e.y, P.PHASE2_SHOCKWAVE_RADIUS * this.blastMult(), atk, { src: 'shockwave', color: this.blade.color, exclude, noDecal: true, weak: true });
         }
       }
       // 雷鳴抜刀・影打
@@ -1273,7 +1282,7 @@
     //  v3：燕返し・二重一閃 ／ 【極意】燕返し・無想連閃
     // ------------------------------------------------------------
     /** 手動斬撃の軌跡 pts（ワールド座標の折れ線）から時間差残光斬撃を予約する */
-    scheduleTsubame(pts, width, baseDmg) {
+    scheduleTsubame(pts, width, baseDmg, weak) {
       const lv = this.skillLv('tsubame');
       if (!lv || !pts || pts.length < 2) return;
       const sk = CFG.SKILLS.find((k) => k.id === 'tsubame');
@@ -1300,6 +1309,7 @@
             this.afterimages.push(new E.AfterimageSlash(ln.map((p) => ({ x: p.x, y: p.y })), {
               delay, sweep: 0.09, dmg: baseDmg * 1.1, half, src: 'musou', color: '#DDFBFF', edge: C.gold
             }));
+            this.afterimages[this.afterimages.length - 1].weak = !!weak;
           }
         }
         return;
@@ -1307,6 +1317,7 @@
       this.afterimages.push(new E.AfterimageSlash(pts.map((p) => ({ x: p.x, y: p.y })), {
         delay: sk.delay, sweep: 0.1, dmg: baseDmg * sk.dmg[i], half, src: 'tsubame', color: '#BFF6FF', edge: C.gold
       }));
+      this.afterimages[this.afterimages.length - 1].weak = !!weak;
     }
 
     _updateAfterimages(dt) {
@@ -1335,7 +1346,7 @@
         this.fx.trail(x0, y0, x1, y1, { width: half * 1.1, color: a.edge, slash: true });
         this.fx.trail(x0, y0, x1, y1, { width: half * 0.6, color: a.color, core: '#FFFFFF', slash: true });
       }
-      const opts = { src: a.src, angle: ang, combo: 1 };
+      const opts = { src: a.src, angle: ang, combo: 1, weak: a.weak };
       for (const e of this.enemies) {
         if (e.dead || e.pending || seen.has(e)) continue;
         const rr = e.r + half;
@@ -1348,7 +1359,7 @@
       for (const b of this.bosses) {
         if (!b.lockable) continue;
         for (const c of b.cores) {
-          if (c.broken || seen.has(c)) continue;
+          if (a.weak || c.broken || seen.has(c)) continue;
           const rr = c.r + half;
           if (U.segDist2(c.x, c.y, x0, y0, x1, y1) <= rr * rr) { seen.add(c); this.dealDamage(c, a.dmg, opts); }
         }
@@ -1484,8 +1495,8 @@
       inp.lockList = [];
       inp.path = [{ x: inp.downX, y: inp.downY }];
       inp.startX = this.player.x; inp.startY = this.player.y;
-      // 森羅万象：半径300px内を自動一斉ロック
-      if (this.hasAwakening('shinra')) {
+      // v4：森羅万象の自動ロックは廃止（極判定ゾーン拡大へ変更）
+      if (false && this.hasAwakening('shinra')) {
         const pl = this.player;
         const list = this.enemies.filter((e) => e.lockable && !e.pending && this.inView(e.x, e.y, 0) && U.dist2(pl.x, pl.y, e.x, e.y) < 300 * 300)
           .sort((a, b) => U.dist2(pl.x, pl.y, a.x, a.y) - U.dist2(pl.x, pl.y, b.x, b.y));
@@ -1515,14 +1526,34 @@
       }
       const R = this.lockRadius();
       const sid = inp.strokeId;
+      // v4：茨玉に触れたら斬撃が断たれる
+      for (const e of this.enemies) {
+        if (!e.isThorn || e.dead || e.age < 0.3) continue;
+        const tr = e.r + P.THORN_CUT_PAD;
+        if (U.segDist2(e.x, e.y, x0, y0, x1, y1) <= tr * tr) { this._thornCut(e); return; }
+      }
       const test = (t, x, y, r) => {
         const rr = r + R;
         const d2 = U.segDist2(x, y, x0, y0, x1, y1);
-        if (t.lockStroke !== sid) { t.lockStroke = sid; t.lockCount = 0; t.inside = false; }
+        if (t.lockStroke !== sid) { t.lockStroke = sid; t.lockCount = 0; t.inside = false; t.passD = null; t.lockGrade = null; }
         if (d2 <= rr * rr) {
-          if (!t.inside) { t.inside = true; this._tryLock(t); }
+          const d = Math.sqrt(d2);
+          if (!t.inside) {
+            t.inside = true;
+            // v4：方向装甲は矢印±50°の向きでなぞらないと弾かれる
+            if (t.armored && Math.abs(U.angleDiff(Math.atan2(y1 - y0, x1 - x0), t.armorAng)) > P.ARMOR_ARC * Math.PI / 180) {
+              this._clang(t, '弾');
+              t.passD = null;
+              return;
+            }
+            t.passR = r;
+            t.passD = this._tryLock(t) ? d : null;
+          } else if (t.passD != null && d < t.passD) {
+            t.passD = d;
+          }
         } else if (t.inside && d2 > (rr + 12) * (rr + 12)) {
           t.inside = false;
+          if (t.passD != null) this._gradePass(t);
         }
       };
       for (const e of this.enemies) if (e.lockable && !e.pending) test(e, e.x, e.y, e.r);
@@ -1551,11 +1582,15 @@
 
     _tryLock(t, silentRing) {
       const inp = this.input;
-      if (t.lockStroke !== inp.strokeId) { t.lockStroke = inp.strokeId; t.lockCount = 0; t.inside = true; }
+      if (t.lockStroke !== inp.strokeId) { t.lockStroke = inp.strokeId; t.lockCount = 0; t.inside = true; t.lockGrade = null; t.passD = null; }
       if (t.lockCount >= this._maxLocks(t)) return false;
       t.lockCount++;
       inp.lockList.push(t);
-      this.focus = Math.min(this.focusMax(), this.focus + this.lockFocusGain());
+      // v4：集中回復は通過判定（極／良／可）で付与。自動巻き込み（提灯・樽）は「良」扱い
+      if (silentRing) {
+        if (!t.lockGrade) t.lockGrade = 'ryo';
+        this.focus = Math.min(this.focusMax(), this.focus + this.lockFocusGain() * P.GRADE_FOCUS.ryo);
+      }
       this.audio.playLockOn(inp.lockList.length - 1, !!t.isBomb || t.kind === 'barrel');
       if (!silentRing) this.fx.ring(t.x, t.y, (t.r || 10) + 22, (t.r || 10) + 4, 0.18, C.cyan, 2);
       this.fx.sparks(t.x, t.y, 4, C.cyan, 200, 0.2);
@@ -1563,7 +1598,7 @@
       const auto = t.isBomb ? 130 : (t.kind === 'barrel' ? 120 : 0);
       if (auto && t.lockCount === 1) {
         for (const e of this.enemies) {
-          if (!e.lockable || e.pending || e === t) continue;
+          if (!e.lockable || e.pending || e === t || e.armored) continue;
           if (e.lockStroke === inp.strokeId && e.lockCount > 0) continue;
           if (U.dist2(t.x, t.y, e.x, e.y) <= (auto + e.r) * (auto + e.r)) {
             this.fx.bolt(t.x, t.y, e.x, e.y, C.gold, 0.18, 1.5);
@@ -1574,9 +1609,71 @@
       return true;
     }
 
+    /* ---------- v4：なぞり精度判定 ---------- */
+    _gradeOf(passD, r) {
+      const k = this.hasAwakening('shinra') ? 1.6 : 1;
+      if (passD <= Math.max(P.GRADE_PERFECT_MIN, r * P.GRADE_PERFECT_K) * k) return 'kiwami';
+      if (passD <= r + P.GRADE_GOOD_PAD) return 'ryo';
+      return 'ka';
+    }
+
+    /** 1回の通過を判定し、最良グレードを記録・集中回復・表示 */
+    _gradePass(t) {
+      const g = this._gradeOf(t.passD, t.passR || t.r || 10);
+      t.passD = null;
+      const order = { ka: 1, ryo: 2, kiwami: 3 };
+      if (!t.lockGrade || order[g] > order[t.lockGrade]) t.lockGrade = g;
+      this.focus = Math.min(this.focusMax(), this.focus + this.lockFocusGain() * P.GRADE_FOCUS[g]);
+      const inp = this.input;
+      inp.grades = inp.grades || { kiwami: 0, ryo: 0, ka: 0 };
+      inp.grades[g]++;
+      if (t.isBullet) return;
+      const y = t.y - (t.r || 10) - 14;
+      if (g === 'kiwami') {
+        this.fx.text(t.x, y, '極', C.gold, 24, 'info', 0.55);
+        this.fx.sparks(t.x, t.y, 6, C.gold, 260, 0.25);
+        this.audio.playGrade(2, inp.grades.kiwami);
+      } else if (g === 'ryo') {
+        this.fx.text(t.x, y, '良', C.cyan, 17, 'info', 0.45);
+        this.audio.playGrade(1, 0);
+      } else {
+        this.fx.text(t.x, y, '可', '#8A93A8', 14, 'info', 0.4);
+      }
+    }
+
+    /** 装甲・棘に弾かれた */
+    _clang(t, label) {
+      if (this.realTime - (t.clangT || -9) < 0.25) return;
+      t.clangT = this.realTime;
+      this.fx.text(t.x, t.y - (t.r || 10) - 10, label, '#C9D2E3', 18, 'info', 0.45);
+      this.fx.sparks(t.x, t.y, 8, '#FFFFFF', 320, 0.22);
+      this.audio.playClang();
+    }
+
+    /** なぞり線が茨玉に触れた：斬撃が断たれ、被弾 */
+    _thornCut(e) {
+      const inp = this.input;
+      this.fx.callout(e.x, e.y - 34, '斬撃 断絶!', C.crimson, 28, this.realTime);
+      this.fx.sparks(e.x, e.y, 16, C.crimson, 380, 0.35);
+      for (const t of inp.lockList) { t.passD = null; }
+      this.audio.playClang();
+      this.cancelAim();
+      this.damagePlayer(true);
+    }
+
+    /** 迅雷で茨玉を突っ切った */
+    _thornPrick(e) {
+      this.fx.text(e.x, e.y - 30, '棘!', C.crimson, 22, 'info', 0.6);
+      this.fx.sparks(e.x, e.y, 12, C.crimson, 340, 0.3);
+      this.damagePlayer(true);
+    }
+
     releaseAim() {
       const inp = this.input;
       if (inp.mode !== 'aim') return;
+      // まだ通過中の標的もここで判定を確定
+      for (const t of inp.lockList) if (t.passD != null) this._gradePass(t);
+      inp.grades = null;
       const list = inp.lockList.filter((t) => !t.dead);
       if (!list.length) {
         // 空振りの居合は帯電を返却
@@ -1701,6 +1798,22 @@
         }
       }
       const pl = this.player;
+      // v4：なぞり精度ボーナス（極1.5／良1.0／可0.6）＋完全一閃（3体以上すべて極）
+      const graded = unique.filter((t) => !t.isBullet && !t.isGimmick);
+      const perfect = graded.length >= P.PERFECT_STROKE_MIN && graded.every((t) => t.lockGrade === 'kiwami');
+      let gradeScore = 0;
+      for (const t of graded) gradeScore += P.GRADE_SCORE[t.lockGrade || 'ryo'];
+      this.run.score += Math.round(gradeScore * this.rank.mult);
+      if (perfect) {
+        this.run.perfectStrokes = (this.run.perfectStrokes || 0) + 1;
+        this.run.score += Math.round(P.PERFECT_STROKE_SCORE * graded.length * this.rank.mult);
+        this.addUlt(P.PERFECT_STROKE_ULT);
+        this.focus = this.focusMax();
+        this.fx.callout(this.w / 2, this.h * 0.3, '完全一閃!!', 'rainbow', Math.min(64, this.w / 9), this.realTime, true);
+        this.fx.text(this.w / 2, this.h * 0.3 + 48, `全 ${graded.length} 体 極`, C.gold, 18, 'info', 1.2, true);
+        this.renderer.doFlash(0.25, C.gold);
+        this.audio.playGrade(3, graded.length);
+      }
       // 各ロックにダメージ（ALL BREAK 対象の核は allBreak 側で処理）
       for (const t of targets) {
         if (t.dead) continue;
@@ -1708,7 +1821,8 @@
         const ang = Math.atan2(t.y - iai.startY, t.x - iai.startX) + U.rand(-0.6, 0.6);
         if (t.isBullet) { this.parryBullet(t, ang); continue; }
         if (t.isGimmick) { this.triggerGimmick(t); continue; }
-        this.dealDamage(t, dmg, { src: 'iai', angle: ang, combo: this.blade.hits, quiet: n > 30 });
+        const gm = P.GRADE_DMG[t.lockGrade || 'ryo'] * (perfect ? P.PERFECT_STROKE_DMG : 1);
+        this.dealDamage(t, dmg * gm, { src: 'iai', angle: ang, combo: this.blade.hits, quiet: n > 30 });
       }
       // 爆発の範囲（ロック外の敵も巻き込む）
       const blastR = P.IAI_BLAST_RADIUS * (phase >= 2 ? P.PHASE2_BLAST_MULT : 1) * this.blastMult() * cMult;
@@ -1840,6 +1954,28 @@
       // 通常敵
       let dmg = amount;
       let counter = false;
+      const src = opts.src;
+      // v4：茨玉は爆風・連鎖・奥義系でのみ壊れる（斬撃は通らない）
+      if (t.isThorn && (src === 'pinball' || src === 'iai' || src === 'tsubame' || src === 'musou' || src === 'shadow')) {
+        this._clang(t, '棘');
+        return false;
+      }
+      // v4：方向装甲。正しい方向の居合でのみ破甲（以後は通常ダメージ）
+      if (t.armored) {
+        if (src === 'iai') {
+          t.armored = false;
+          dmg *= P.ARMOR_BREAK_MULT;
+          this.fx.callout(t.x, t.y - 36, '破甲!!', C.gold, 30, this.realTime);
+          this.fx.sparks(t.x, t.y, 18, C.gold, 460, 0.45);
+          this.fx.ring(t.x, t.y, t.r, t.r + 50, 0.3, '#FFFFFF', 3);
+          this.audio.playCounter();
+        } else if (src !== 'ult' && src !== 'test') {
+          this._clang(t, '弾');
+          return false;
+        }
+      }
+      // v4：迅雷（weak）ではエリートを倒し切れない
+      if (opts.weak && t.elite && t.hp - dmg <= 0) dmg = Math.max(0, t.hp - 1);
       if (t.countering && (opts.src === 'pinball' || opts.src === 'iai')) {
         counter = true;
         dmg *= 3;
@@ -1963,7 +2099,7 @@
       for (const e of this.enemies) {
         if (e.dead || e.pending || (ex && ex.has(e))) continue;
         const rr = radius + e.r;
-        if (U.dist2(x, y, e.x, e.y) <= rr * rr) this.dealDamage(e, dmg, { src, angle: opts.angle != null ? opts.angle : Math.atan2(e.y - y, e.x - x), combo: 1, quiet: opts.quiet, gen: opts.gen });
+        if (U.dist2(x, y, e.x, e.y) <= rr * rr) this.dealDamage(e, dmg, { src, angle: opts.angle != null ? opts.angle : Math.atan2(e.y - y, e.x - x), combo: 1, quiet: opts.quiet, gen: opts.gen, weak: opts.weak });
       }
       for (const b of this.bosses) {
         if (!b.lockable || (ex && ex.has(b))) continue;
@@ -2381,9 +2517,10 @@
       }
     }
 
-    damagePlayer() {
+    damagePlayer(force) {
       const pl = this.player;
-      if (!pl || pl.invuln > 0 || this.ultMode || this.state !== STATE.PLAYING) return;
+      if (!pl || (pl.invuln > 0 && !force) || this.ultMode || this.state !== STATE.PLAYING) return;
+      if (force && pl.hurtT > 0) return;   // 連続被弾防止
       const m = this.input.mode;
       if (m === 'iaiDash' || m === 'sheathe') return;
       pl.hp--;
@@ -2543,13 +2680,16 @@
       let formEvery = [P.FORMATION_EVERY_MIN, P.FORMATION_EVERY_MAX];
       let rateMult = 1;
       const opt = {};
+      let thorns = [0, 0];
       if (run.bossPhase && stage.key !== 'ex') {
         formW = stage.bossAdds.formations;
+        thorns = [1, 2];
         formEvery = [stage.bossAdds.every * 0.85, stage.bossAdds.every * 1.15];
       } else {
         const t = run.stageTime;
         const wave = stage.waves.find((w) => t >= w.t0 && t < w.t1) || stage.waves[stage.waves.length - 1];
         spawns = wave.spawns || {};
+        thorns = wave.thorns || [0, 0];
         formW = wave.formations;
         if (stage.key === 'ex') {
           rateMult = 1 + t / 150;
@@ -2571,7 +2711,7 @@
         for (const k in formW) total += formW[k];
         let r = Math.random() * total, pick = 'sLine';
         for (const k in formW) { r -= formW[k]; if (r <= 0) { pick = k; break; } }
-        E.spawnFormation(this, pick, { enemyOpts: opt });
+        E.spawnFormation(this, pick, { enemyOpts: opt, thorns });
       }
       // 単体援軍（エリート・提灯・忍など）
       for (const type in spawns) {

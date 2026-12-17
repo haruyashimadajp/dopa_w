@@ -47,6 +47,22 @@
     // 3.1 入力ステートマシン
     HOLD_THRESHOLD_MS: 135,
     FLICK_MIN_DIST: 12,
+    // ---- v4：なぞり精度（極／良／可） ----
+    PINBALL_HOMING: false,             // 迅雷の磁気ホーミング（v4で廃止）
+    PINBALL_BOSS_MULT: 0.25,           // 迅雷のボス本体ダメージ倍率（弱点核は破壊不可）
+    GRADE_PERFECT_K: 0.45,             // 極：敵中心から r×0.45 以内を通過
+    GRADE_PERFECT_MIN: 6,              // 極ゾーンの最小半径
+    GRADE_GOOD_PAD: 6,                 // 良：敵中心から r+6 以内（それ以外は可）
+    GRADE_DMG: { kiwami: 1.5, ryo: 1.0, ka: 0.6 },
+    GRADE_FOCUS: { kiwami: 1.0, ryo: 0.5, ka: 0.15 },
+    GRADE_SCORE: { kiwami: 150, ryo: 40, ka: 0 },
+    PERFECT_STROKE_MIN: 3,             // 完全一閃：3体以上すべて極
+    PERFECT_STROKE_DMG: 1.3,
+    PERFECT_STROKE_ULT: 10,
+    PERFECT_STROKE_SCORE: 400,
+    ARMOR_ARC: 50,                     // 重装鬼：矢印方向±50°でなぞらないと弾かれる
+    ARMOR_BREAK_MULT: 3,               // 正しい方向の居合で破甲時のダメージ倍率
+    THORN_CUT_PAD: 2,                  // 茨玉：なぞり線が r+2 以内に触れると斬撃が断たれる
     TAP_DASH_MIN: 30,         // タップ地点が主人公（画面中心）からこれ未満なら向いている方向へ通常の迅雷
     DRAG_IAI_DIST: 90,
     DRAG_IAI_TOUCH_COUNT: 2,
@@ -57,8 +73,8 @@
     PINBALL_HOMING_ANGLE: 38,          // 度
     // v2：集中力コスト・息切れ・帯電
     PINBALL_FOCUS_COST: 18,
-    PINBALL_REFUND_HIT: 10,
-    PINBALL_REFUND_KILL: 4,
+    PINBALL_REFUND_HIT: 4,             // v4：迅雷は移動・回避主体（10→4）
+    PINBALL_REFUND_KILL: 1,
     OVERHEAT_TIME: 0.70,
     OVERHEAT_RECOVER: 40,
     OVERHEAT_MISS_THRESHOLD: 10,
@@ -68,7 +84,7 @@
     PINBALL_DASH_TIME: 0.045,
     PINBALL_INVULN: 0.25,
     PINBALL_CAPSULE_WIDTH: 44,
-    PINBALL_DAMAGE: 1.5,
+    PINBALL_DAMAGE: 1.0,               // v4：1.5→1.0（雑魚のみ一撃、エリートは倒せない）
     CHAIN_WINDOW: 0.35,
     CHAIN_TIMESCALE: 0.20,
     CHAIN_STEP_BONUS: 0.08,
@@ -82,7 +98,7 @@
     FOCUS_COST_PER_PX: 0.038,
     FOCUS_COST_PER_SEC: 12,
     FOCUS_LOCK_GAIN: 24,
-    LOCK_RADIUS: 58,
+    LOCK_RADIUS: 32,                   // v4：なぞり精度重視で 58→32
     IAI_STEP_MAX: 0.024,               // stepDuration = min(0.024, 0.22 / max(1, n))
     IAI_TOTAL_MAX: 0.22,
     SHEATHE_PAUSE: 0.12,
@@ -260,28 +276,28 @@
   const BLADES = {
     byakuya: {
       id: 'byakuya', name: '無銘・白夜', en: 'BYAKUYA', cost: 0,
-      color: '#00F0FF', core: '#FFFFFF', atk: 1.0, hits: 1, hp: 4, lockRadius: 58,
+      color: '#00F0FF', core: '#FFFFFF', atk: 1.0, hits: 1, hp: 4, lockRadius: 32,
       dashMult: 1, widthMult: 1, focusCostMult: 1, flickCostMult: 1, chargeMult: 1, alwaysVoid: false, startSkill: null, healPer100: false,
       style: '標準バランス型',
       desc: '基礎攻撃力1.0／初期HP4／ロックオン照準58px。すべてのアクションが高水準で使いやすい王道の一振り。'
     },
     guren: {
       id: 'guren', name: '双影・紅蓮', en: 'GUREN TWIN BLADES', cost: 800,
-      color: '#FF1E42', core: '#FFE4E8', atk: 0.75, hits: 2, hp: 4, lockRadius: 58,
+      color: '#FF1E42', core: '#FFE4E8', atk: 0.75, hits: 2, hp: 4, lockRadius: 32,
       dashMult: 1.35, widthMult: 1, focusCostMult: 1, flickCostMult: 0.7, chargeMult: 2, alwaysVoid: false, startSkill: null, healPer100: false,
       style: 'アクションB特化・二刀流',
       desc: '攻撃力0.75×2回ヒット／HP4。全攻撃2連ヒットでコンボと帯電スタックが2倍速、迅雷の集中消費-30%・突進距離+35%。'
     },
     dankai: {
       id: 'dankai', name: '大太刀・断界', en: 'DANKAI GREAT KATANA', cost: 1800,
-      color: '#FFBE2E', core: '#FFF6DE', atk: 1.6, hits: 1, hp: 5, lockRadius: 58,
+      color: '#FFBE2E', core: '#FFF6DE', atk: 1.6, hits: 1, hp: 5, lockRadius: 32,
       dashMult: 1, widthMult: 2, focusCostMult: 1, flickCostMult: 1, chargeMult: 1, alwaysVoid: true, startSkill: null, healPer100: false,
       style: 'アクションD特化・空間破壊',
       desc: '攻撃力1.6／HP5。斬撃幅2倍。ランクに関わらず全ての居合と3連ピンボールの軌跡に次元斬が発生。'
     },
     shiden: {
       id: 'shiden', name: '妖刀・紫電', en: 'SHIDEN CURSED BLADE', cost: 3200,
-      color: '#D946EF', core: '#00F0FF', atk: 1.4, hits: 1, hp: 3, lockRadius: 58,
+      color: '#D946EF', core: '#00F0FF', atk: 1.4, hits: 1, hp: 3, lockRadius: 32,
       dashMult: 1, widthMult: 1, focusCostMult: 0.6, flickCostMult: 1, chargeMult: 1, alwaysVoid: false, startSkill: 'lightning', healPer100: true,
       style: 'アクションA特化・超火力',
       desc: '攻撃力1.4／HP3。集中ゲージ消費40%軽減、雷鳴抜刀Lv1所持で開始。100チェインごとにHP1回復。'
@@ -355,9 +371,9 @@
       check: (g) => g.skillLv('lightning') >= 5 && g.skillLv('wideIai') >= 1
     },
     {
-      id: 'shinra', base: 'wideIai', name: '【極意】森羅万象・全天ロック', icon: '森',
+      id: 'shinra', base: 'wideIai', name: '【極意】森羅万象・明鏡止水', icon: '森',
       cond: '居合の極意 Lv5 ＋ 紅蓮爆砕 Lv1以上',
-      desc: '長押し開始と同時に半径300px内の敵を自動一斉ロック。納刀爆発ダメージ2.5倍。',
+      desc: 'なぞりの「極」判定ゾーンが1.6倍に拡大。納刀爆発ダメージ2.5倍。',
       check: (g) => g.skillLv('wideIai') >= 5 && g.skillLv('crimson') >= 1
     },
     {
@@ -423,6 +439,7 @@
     ninjaMini: { name: '幻影分身', r: 10, hp: 1, speed: 135, xp: 1, score: 60,  elite: false },
     lantern:   { name: '提灯お化け', r: 20, hp: 1, speed: 55, xp: 1, score: 180, elite: false },
     oni:       { name: '重装鬼',   r: 26, hp: 4, speed: 52,  xp: 4, score: 500, elite: true },
+    thorn:     { name: '茨玉',     r: 17, hp: 1, speed: 38,  xp: 1, score: 250, elite: false },
     ronin:     { name: '狂刃浪人', r: 20, hp: 3, speed: 135, xp: 4, score: 600, elite: true }
   };
 
@@ -446,9 +463,9 @@
       bgmRoot: 0,
       // 5大フォーメーションの出現重み（時間帯別）＋単体援軍
       waves: [
-        { t0: 0,   t1: 45,  formations: { sLine: 3, ring: 3, vWing: 1, spiral: 2, sniper: 1 }, spawns: { ashigaru: [9, 1, 1] } },
-        { t0: 45,  t1: 110, formations: { sLine: 3, ring: 2, vWing: 2, spiral: 3, sniper: 2 }, spawns: { ninja: [8, 1, 2], lantern: [10, 1, 1] } },
-        { t0: 110, t1: 181, formations: { sLine: 2, ring: 2, vWing: 2, spiral: 3, sniper: 3 }, spawns: { ninja: [7, 1, 2], lantern: [8, 1, 2], oni: [12, 1, 1] } }
+        { t0: 0,   t1: 45,  thorns: [0, 0], formations: { sLine: 3, ring: 3, vWing: 1, spiral: 2, sniper: 1 }, spawns: { ashigaru: [9, 1, 1] } },
+        { t0: 45,  t1: 110, thorns: [1, 2], formations: { sLine: 3, ring: 2, vWing: 2, spiral: 3, sniper: 2 }, spawns: { ninja: [8, 1, 2], lantern: [10, 1, 1] } },
+        { t0: 110, t1: 181, thorns: [1, 3], formations: { sLine: 2, ring: 2, vWing: 2, spiral: 3, sniper: 3 }, spawns: { ninja: [7, 1, 2], lantern: [8, 1, 2], oni: [12, 1, 1] } }
       ],
       bossAdds: { formations: { sLine: 2, ring: 2, spiral: 1 }, every: 6 }
     },
@@ -457,9 +474,9 @@
       duration: 240, theme: 'castle', boss: 'general', gimmicks: ['barrel', 'thunder'], gimmickEvery: 10, gimmickMax: 4,
       bgmRoot: 3,
       waves: [
-        { t0: 0,   t1: 60,  formations: { sLine: 3, ring: 3, vWing: 2, spiral: 2, sniper: 1 }, spawns: { ashigaru: [8, 1, 1], ronin: [14, 1, 1] } },
-        { t0: 60,  t1: 150, formations: { sLine: 2, ring: 2, vWing: 2, spiral: 3, sniper: 2 }, spawns: { lantern: [9, 1, 2], ronin: [10, 1, 1] } },
-        { t0: 150, t1: 241, formations: { sLine: 2, ring: 2, vWing: 3, spiral: 3, sniper: 3 }, spawns: { lantern: [8, 1, 2], oni: [10, 1, 1], ronin: [8, 1, 2] } }
+        { t0: 0,   t1: 60,  thorns: [1, 2], formations: { sLine: 3, ring: 3, vWing: 2, spiral: 2, sniper: 1 }, spawns: { ashigaru: [8, 1, 1], ronin: [14, 1, 1] } },
+        { t0: 60,  t1: 150, thorns: [2, 3], formations: { sLine: 2, ring: 2, vWing: 2, spiral: 3, sniper: 2 }, spawns: { lantern: [9, 1, 2], ronin: [10, 1, 1] } },
+        { t0: 150, t1: 241, thorns: [2, 3], formations: { sLine: 2, ring: 2, vWing: 3, spiral: 3, sniper: 3 }, spawns: { lantern: [8, 1, 2], oni: [10, 1, 1], ronin: [8, 1, 2] } }
       ],
       bossAdds: { formations: { sLine: 2, ring: 2, vWing: 1, sniper: 1 }, every: 6 }
     },
@@ -468,9 +485,9 @@
       duration: 300, theme: 'void', boss: 'saint', gimmicks: ['crystal', 'barrel'], gimmickEvery: 10, gimmickMax: 4,
       bgmRoot: 5,
       waves: [
-        { t0: 0,   t1: 80,  formations: { sLine: 3, ring: 2, vWing: 2, spiral: 3, sniper: 2 }, spawns: { lantern: [10, 1, 1], ronin: [12, 1, 1] } },
-        { t0: 80,  t1: 190, formations: { sLine: 2, ring: 2, vWing: 3, spiral: 3, sniper: 3 }, spawns: { lantern: [8, 1, 2], oni: [11, 1, 1], ronin: [9, 1, 1] } },
-        { t0: 190, t1: 301, formations: { sLine: 2, ring: 3, vWing: 3, spiral: 4, sniper: 3 }, spawns: { lantern: [7, 1, 2], oni: [8, 1, 2], ronin: [7, 1, 2] } }
+        { t0: 0,   t1: 80,  thorns: [2, 3], formations: { sLine: 3, ring: 2, vWing: 2, spiral: 3, sniper: 2 }, spawns: { lantern: [10, 1, 1], ronin: [12, 1, 1] } },
+        { t0: 80,  t1: 190, thorns: [2, 4], formations: { sLine: 2, ring: 2, vWing: 3, spiral: 3, sniper: 3 }, spawns: { lantern: [8, 1, 2], oni: [11, 1, 1], ronin: [9, 1, 1] } },
+        { t0: 190, t1: 301, thorns: [3, 4], formations: { sLine: 2, ring: 3, vWing: 3, spiral: 4, sniper: 3 }, spawns: { lantern: [7, 1, 2], oni: [8, 1, 2], ronin: [7, 1, 2] } }
       ],
       bossAdds: { formations: { sLine: 2, ring: 1, spiral: 2, vWing: 1 }, every: 5.5 }
     },
@@ -479,7 +496,7 @@
       duration: Infinity, theme: 'endless', boss: null, gimmicks: ['barrel', 'thunder', 'crystal'], gimmickEvery: 8, gimmickMax: 5,
       bgmRoot: 7, endlessBossEvery: 90,
       waves: [
-        { t0: 0, t1: Infinity, formations: { sLine: 2, ring: 2, vWing: 2, spiral: 3, sniper: 2 }, spawns: { lantern: [8, 1, 2], oni: [10, 1, 1], ronin: [9, 1, 1] } }
+        { t0: 0, t1: Infinity, thorns: [3, 4], formations: { sLine: 2, ring: 2, vWing: 2, spiral: 3, sniper: 2 }, spawns: { lantern: [8, 1, 2], oni: [10, 1, 1], ronin: [9, 1, 1] } }
       ],
       bossAdds: { formations: { sLine: 2, ring: 2, spiral: 2 }, every: 5 }
     }
